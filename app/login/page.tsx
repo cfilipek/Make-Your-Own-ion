@@ -7,10 +7,14 @@ import { getCurrentUser } from '@/lib/auth'
 
 export const metadata: Metadata = { title: 'Log in' }
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string; expired?: string }>
+}) {
   const user = await getCurrentUser()
   if (user) redirect(user.role === 'teacher' ? '/teacher' : '/dashboard')
-  const { next } = await searchParams
+  const { next, expired } = await searchParams
 
   return (
     <AuthShell
@@ -25,6 +29,12 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         </>
       }
     >
+      {expired ? (
+        <p role="status" className="rounded-lg border border-accent/40 bg-accent/10 px-4 py-3 text-sm leading-relaxed">
+          You were logged out after 30 minutes without activity, or because the browser was closed. Your work was saved.
+          Log in again to keep going.
+        </p>
+      ) : null}
       <LoginForm next={next} />
     </AuthShell>
   )
