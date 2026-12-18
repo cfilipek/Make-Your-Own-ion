@@ -3,7 +3,9 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { generateJoinCode } from '@/lib/join-code'
 import { redirect } from 'next/navigation'
+import { cookies } from 'next/headers'
 import { z } from 'zod'
+import { ACTIVITY_COOKIE, activityCookieOptions } from '@/lib/session-activity'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { clientIp, rateLimit } from '@/lib/auth'
@@ -96,7 +98,16 @@ async function createAccount(opts: {
 
 async function signInWithEmail(email: string, password: string) {
   const supabase = await createClient()
-  return supabase.auth.signInWithPassword({ email, password })
+  const result = await supabase.auth.signInWithPassword({ email, password })
+  if (!result.error) {
+    const cookieStore = await cookies()
+    cookieStore.set(ACTIVITY_COOKIE, String(Date.now()), activityCookieOptions)
+  }
+  return result
+}
+
+export async function touchSession() {
+  // The proxy refreshes the activity cookie on every request, so reaching here is enough.
 }
 
 const joinSchema = z.object({
@@ -116,7 +127,8 @@ export async function joinClass(_prev: FormState, formData: FormData): Promise<F
   const { code, displayName, username, password } = parsed.data
 
   const ip = await clientIp()
-  if (!(await rateLimit(`join:${ip}`, 40, 600))) {
+  // A whole school often shares one public IP, so this cap must fit several classes joining at once.
+  if (!(await rateLimit(`join:${ip}`, 300, 600))) {
     return { error: 'Too many sign-up attempts. Wait a few minutes and try again.' }
   }
 
@@ -148,7 +160,7 @@ export async function login(_prev: FormState, formData: FormData): Promise<FormS
 
   const ip = await clientIp()
   const [ipOk, userOk] = await Promise.all([
-    rateLimit(`login-ip:${ip}`, 60, 300),
+    rateLimit(`login-ip:${ip}`, 400, 300),
     rateLimit(`login-user:${username}`, 10, 300),
   ])
   if (!ipOk || !userOk) return { error: 'Too many login attempts. Wait a few minutes and try again.' }
@@ -176,7 +188,15 @@ export async function login(_prev: FormState, formData: FormData): Promise<FormS
 export async function logout() {
   const supabase = await createClient()
   await supabase.auth.signOut()
+  ;(await cookies()).delete(ACTIVITY_COOKIE)
   redirect('/')
+}
+
+export async function logoutIdle() {
+  const supabase = await createClient()
+  await supabase.auth.signOut()
+  ;(await cookies()).delete(ACTIVITY_COOKIE)
+  redirect('/login?expired=1')
 }
 
 const setupSchema = z.object({
